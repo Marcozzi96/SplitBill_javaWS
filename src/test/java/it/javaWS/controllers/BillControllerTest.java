@@ -550,7 +550,7 @@ class BillControllerTest {
     }
 
     @Test
-    void updateBill_personalBill_threeParticipants_returnsBadRequest() throws Exception {
+    void updateBill_personalBill_threeParticipants_returnsOk() throws Exception {
         User buyer = createUser("buyer", "buyer@example.com");
         User friend = createUser("friend", "friend@example.com");
         User other = createUser("other", "other@example.com");
@@ -565,12 +565,13 @@ class BillControllerTest {
 
         mockMvc.perform(put("/bills/{id}", bill.getId())
                         .with(user(buyer))
-                        .param("description", "Hacked")
+                        .param("description", "Updated")
                         .param("amount", "100")
                         .param("notes", "")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(debits)))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.participants.length()").value(3));
     }
 
     @Test
@@ -701,7 +702,7 @@ class BillControllerTest {
     }
 
     @Test
-    void createBill_personalBill_threeParticipants_returnsBadRequest() throws Exception {
+    void createBill_personalBill_threeParticipants_returnsOk() throws Exception {
         User me = createUser("me", "me@example.com");
         User friend = createUser("friend", "friend@example.com");
         User other = createUser("other", "other@example.com");
@@ -720,7 +721,8 @@ class BillControllerTest {
                         .param("notes", "")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(debits)))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.participants.length()").value(3));
     }
 
     @Test

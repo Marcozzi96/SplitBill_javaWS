@@ -127,6 +127,30 @@ public class GroupController {
 		return ResponseEntity.ok(groupService.getActiveMembers(groupId, user.getId()));
 	}
 
+	@Operation(summary = "Aggiungi un ospite", description = "Crea un partecipante senza account nel gruppo. Solo l'admin può aggiungere ospiti.")
+	@ApiResponses(value = {
+			@ApiResponse(responseCode = "200", description = "Ospite aggiunto al gruppo"),
+			@ApiResponse(responseCode = "400", description = "Nome non valido"),
+			@ApiResponse(responseCode = "403", description = "L'utente non è admin del gruppo"),
+			@ApiResponse(responseCode = "404", description = "Gruppo non trovato") })
+	@PostMapping("/{groupId}/guests")
+	public ResponseEntity<GroupMemberDTO> createGuest(@AuthenticationPrincipal User user,
+			@PathVariable Long groupId, @RequestParam String name) {
+		return ResponseEntity.ok(groupService.createGuest(groupId, name, user.getId()));
+	}
+
+	@Operation(summary = "Trasferisci un ospite", description = "Trasferisce spese, quote, rimborsi e saldi di un ospite a un membro registrato attivo, quindi rimuove l'ospite dal gruppo. Solo l'admin può eseguire il trasferimento.")
+	@ApiResponses(value = {
+			@ApiResponse(responseCode = "200", description = "Ospite trasferito"),
+			@ApiResponse(responseCode = "400", description = "Ospite o destinatario non valido"),
+			@ApiResponse(responseCode = "403", description = "L'utente non è admin del gruppo"),
+			@ApiResponse(responseCode = "404", description = "Gruppo, ospite o destinatario non trovato") })
+	@PostMapping("/{groupId}/guests/{guestId}/transfer")
+	public ResponseEntity<GroupDTO> transferGuest(@AuthenticationPrincipal User user,
+			@PathVariable Long groupId, @PathVariable Long guestId, @RequestParam Long targetUserId) {
+		return ResponseEntity.ok(groupService.transferGuest(groupId, guestId, targetUserId, user.getId()));
+	}
+
 	@Operation(summary = "Modifica un gruppo", description = "Modifica nome e descrizione di un gruppo. Solo l'admin può eseguire questa operazione.")
 	@ApiResponses(value = { @ApiResponse(responseCode = "200", description = "Gruppo modificato con successo"),
 			@ApiResponse(responseCode = "401", description = "Accesso non autorizzato"),

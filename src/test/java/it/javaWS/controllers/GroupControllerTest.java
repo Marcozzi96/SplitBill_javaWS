@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.hamcrest.Matchers.hasItem;
 
@@ -23,6 +24,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import it.javaWS.models.dto.GroupMemberDTO;
 import it.javaWS.models.entities.Bill;
 import it.javaWS.models.entities.Group;
 import it.javaWS.models.entities.Transaction;
@@ -38,6 +40,8 @@ import it.javaWS.repositories.TransactionRepository;
 import it.javaWS.repositories.UserGroupRepository;
 import it.javaWS.repositories.UserRepository;
 import it.javaWS.services.BalanceService;
+import it.javaWS.services.BillService;
+import it.javaWS.services.GroupService;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -68,6 +72,12 @@ class GroupControllerTest {
 
     @Autowired
     private BalanceService balanceService;
+
+    @Autowired
+    private BillService billService;
+
+    @Autowired
+    private GroupService groupService;
 
     @Autowired
     private it.javaWS.repositories.PaymentRepository paymentRepository;
@@ -636,6 +646,106 @@ class GroupControllerTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void createGuest_asAdmin_returnsGuestWithoutCredentials() throws Exception {
+        User admin = createUser("admin", "admin@example.com");
+        Group group = createGroup("Trip");
+        addMember(group, admin, GroupRole.ADMIN);
+
+        mockMvc.perform(post("/groups/{groupId}/guests", group.getId())
+                        .with(user(admin))
+                        .param("name", "Mario"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("Mario"))
+                .andExpect(jsonPath("$.email").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.guest").value(true))
+                .andExpect(jsonPath("$.role").value("MEMBER"));
+    }
+
+    @Test
+    void transferGuest_mergesBillParticipationAndBalances() throws Exception {
+        User admin = createUser("admin", "admin@example.com");
+        User other = createUser("other", "other@example.com");
+        Group group = createGroup("Trip");
+        addMember(group, admin, GroupRole.ADMIN);
+        addMember(group, other, GroupRole.MEMBER);
+        GroupMemberDTO guestDto = groupService.createGuest(group.getId(), "Ospite", admin.getId());
+        User guest = userRepository.findById(guestDto.getUserId()).orElseThrow();
+        Bill bill = billService.createBill("Cena", new BigDecimal("100"), "", guest, group,
+                Map.of(admin, new BigDecimal("40"), other, new BigDecimal("60")), List.of());
+
+        mockMvc.perform(post("/groups/{groupId}/guests/{guestId}/transfer", group.getId(), guest.getId())
+                        .with(user(admin))
+                        .param("targetUserId", admin.getId().toString()))
+                .andExpect(status().isOk());
+
+        assertThat(bill.getBuyer().getId()).isEqualTo(admin.getId());
+        assertThat(transactionRepository.findByBill_Id(bill.getId())).hasSize(2)
+                .anyMatch(t -> t.getUser().getId().equals(admin.getId())
+                        && t.getAmount().compareTo(new BigDecimal("60")) == 0)
+                .anyMatch(t -> t.getUser().getId().equals(other.getId())
+                        && t.getAmount().compareTo(new BigDecimal("-60")) == 0);
+        assertThat(balanceService.getDetailedGroupBalance(admin.getId(), group.getId()).getNetBalance())
+                .isEqualByComparingTo("60");
+        assertThat(balanceService.getDetailedGroupBalance(other.getId(), group.getId()).getNetBalance())
+                .isEqualByComparingTo("-60");
+        assertThat(guest.isDeleted()).isTrue();
+
+        mockMvc.perform(get("/groups/{groupId}/members", group.getId()).with(user(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+    }
+
+    @Test
+    void transferGuest_reassignsPayments() throws Exception {
+        User admin = createUser("admin", "admin@example.com");
+        User target = createUser("target", "target@example.com");
+        Group group = createGroup("Trip");
+        addMember(group, admin, GroupRole.ADMIN);
+        addMember(group, target, GroupRole.MEMBER);
+        GroupMemberDTO guestDto = groupService.createGuest(group.getId(), "Ospite", admin.getId());
+        User guest = userRepository.findById(guestDto.getUserId()).orElseThrow();
+        createBillWithBalance(group, admin, guest, new BigDecimal("100"));
+        var payment = createPaymentWithBalance(group, guest, admin, new BigDecimal("40"));
+
+        mockMvc.perform(post("/groups/{groupId}/guests/{guestId}/transfer", group.getId(), guest.getId())
+                        .with(user(admin))
+                        .param("targetUserId", target.getId().toString()))
+                .andExpect(status().isOk());
+
+        assertThat(payment.getPayer().getId()).isEqualTo(target.getId());
+        assertThat(balanceService.getDetailedGroupBalance(target.getId(), group.getId()).getTotalOwed())
+                .isEqualByComparingTo("60");
+        assertThat(balanceService.getDetailedGroupBalance(admin.getId(), group.getId()).getNetBalance())
+                .isEqualByComparingTo("60");
+    }
+
+    @Test
+    void transferGuest_removesPaymentsThatBecomeSelfPayments() throws Exception {
+        User admin = createUser("admin", "admin@example.com");
+        Group group = createGroup("Trip");
+        addMember(group, admin, GroupRole.ADMIN);
+        GroupMemberDTO guestDto = groupService.createGuest(group.getId(), "Ospite", admin.getId());
+        User guest = userRepository.findById(guestDto.getUserId()).orElseThrow();
+        Bill bill = createBillWithBalance(group, admin, guest, new BigDecimal("100"));
+        createPaymentWithBalance(group, guest, admin, new BigDecimal("40"));
+
+        mockMvc.perform(post("/groups/{groupId}/guests/{guestId}/transfer", group.getId(), guest.getId())
+                        .with(user(admin))
+                        .param("targetUserId", admin.getId().toString()))
+                .andExpect(status().isOk());
+
+        assertThat(paymentRepository.findByGroupIdOrderByDateAscIdAsc(group.getId())).isEmpty();
+        assertThat(transactionRepository.findByBill_Id(bill.getId())).hasSize(1)
+                .allMatch(t -> t.getUser().getId().equals(admin.getId())
+                        && t.getAmount().compareTo(BigDecimal.ZERO) == 0);
+        var balance = balanceService.getDetailedGroupBalance(admin.getId(), group.getId());
+        assertThat(balance.getTotalPaid()).isEqualByComparingTo("100");
+        assertThat(balance.getTotalOwed()).isEqualByComparingTo("100");
+        assertThat(balance.getNetBalance()).isEqualByComparingTo("0");
+        assertThat(balanceService.getSimplifiedGroupSettlements(group.getId())).isEmpty();
+    }
+
     private void addFriendship(User user1, User user2) {
         Friendship friendship = new Friendship();
         friendship.setUser1(user1);
@@ -717,8 +827,9 @@ class GroupControllerTest {
         return bill;
     }
 
-    private void createBillWithBalance(Group group, User buyer, User debtor, BigDecimal amount) {
+    private Bill createBillWithBalance(Group group, User buyer, User debtor, BigDecimal amount) {
         Bill bill = createBill(group, buyer, debtor, amount);
         balanceService.applyBill(bill);
+        return bill;
     }
 }

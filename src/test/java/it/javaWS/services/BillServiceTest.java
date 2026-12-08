@@ -212,7 +212,9 @@ class BillServiceTest {
     }
 
     @Test
-    void createBill_personalBill_tooManyParticipants_throwsInvalidBillException() {
+    void createBill_personalBill_multipleParticipants_success() {
+        mockRepositories();
+
         User buyer = createUser(1L);
         User friend = createUser(2L);
         User other = createUser(3L);
@@ -222,9 +224,10 @@ class BillServiceTest {
                 friend, new BigDecimal("30"),
                 other, new BigDecimal("30"));
 
-        InvalidBillException exception = assertThrows(InvalidBillException.class,
-                () -> billService.createBill("Cena", new BigDecimal("100"), "note", buyer, null, debits, List.of()));
-        assertThat(exception.getMessage()).contains("2 partecipanti");
+        Bill bill = billService.createBill("Cena", new BigDecimal("100"), "note", buyer, null, debits, List.of());
+
+        assertThat(bill.getTransactions()).hasSize(3);
+        verify(balanceService).applyBill(bill);
     }
 
     @Test

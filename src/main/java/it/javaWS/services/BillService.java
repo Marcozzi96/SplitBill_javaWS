@@ -78,14 +78,10 @@ public class BillService {
         }
 
         if (group == null) {
-            // Una spesa personale (tra amici) deve coinvolgere esattamente 2 partecipanti
-            // distinti: il buyer è sempre un partecipante e i debiti indicano l'altro.
-            // Il frontend può omettere dal body le quote a 0, quindi non si impone
-            // usersDebit.size() == 2 né che il buyer compaia esplicitamente nella mappa.
             Set<User> participants = new HashSet<>(usersDebit.keySet());
             participants.add(buyer);
-            if (participants.size() != 2) {
-                throw new InvalidBillException("Una spesa personale deve coinvolgere esattamente 2 partecipanti");
+            if (participants.size() < 2) {
+                throw new InvalidBillException("Una spesa personale deve coinvolgere almeno 2 partecipanti");
             }
         }
 
@@ -281,8 +277,8 @@ public class BillService {
         if (group == null) {
             Set<Long> participantIds = new HashSet<>(usersDebit.keySet());
             participantIds.add(effectiveBuyerId);
-            if (participantIds.size() != 2) {
-                throw new InvalidBillException("Una spesa personale deve coinvolgere esattamente 2 partecipanti");
+            if (participantIds.size() < 2) {
+                throw new InvalidBillException("Una spesa personale deve coinvolgere almeno 2 partecipanti");
             }
         }
 
@@ -428,8 +424,16 @@ public class BillService {
 
     private BillDTO toBillDto(Bill bill) {
         BillDTO dto = new BillDTO(bill);
-        Set<TransactionDTO> transactions = getTransactionDtosByBillId(bill.getId());
+        List<Transaction> billTransactions = transactionRepository.findByBill_Id(bill.getId());
+        Set<TransactionDTO> transactions = billTransactions.stream()
+                .map(TransactionDTO::new)
+                .collect(Collectors.toSet());
         dto.setTransactions(transactions);
+        Set<UserDTO> participants = billTransactions.stream()
+                .map(transaction -> new UserDTO(transaction.getUser()))
+                .collect(Collectors.toSet());
+        participants.add(new UserDTO(bill.getBuyer()));
+        dto.setParticipants(participants);
         if (bill.getGroup() != null) {
             Set<Long> participantIds = transactions.stream().map(TransactionDTO::getUserId).collect(Collectors.toSet());
             participantIds.add(bill.getBuyer().getId());

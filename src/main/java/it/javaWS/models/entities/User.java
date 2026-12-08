@@ -52,6 +52,9 @@ public class User implements UserDetails {
 	private String password;
 	private LocalDate regDate;
     private boolean deleted = false;
+	@Column(nullable = false, columnDefinition = "boolean default false")
+	private boolean guest = false;
+	private String displayName;
 
 	@OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
 	private Set<UserGroup> userGroups;

@@ -12,14 +12,19 @@ public class UserDTO {
     private boolean hasPassword;
     // true per gli account eliminati (soft delete): i dati personali sono mascherati
     private boolean deleted;
+	private boolean guest;
     
     public UserDTO(User user) {
     	this.userId = user.getId();
     	this.deleted = user.isDeleted();
+		this.guest = user.isGuest();
     	if (this.deleted) {
     		this.username = "UtenteEliminato";
     		this.email = null;
-    	} else {
+		} else if (this.guest) {
+			this.username = user.getDisplayName();
+			this.email = null;
+		} else {
     		this.username = user.getUsername();
     		this.email = user.getEmail();
     	}

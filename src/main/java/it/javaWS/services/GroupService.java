@@ -2,10 +2,12 @@ package it.javaWS.services;
 
 import java.time.LocalDate;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.hibernate.Hibernate;
@@ -24,6 +26,7 @@ import it.javaWS.models.dto.UserDTO;
 import it.javaWS.models.entities.Bill;
 import it.javaWS.models.entities.Friendship;
 import it.javaWS.models.entities.Group;
+import it.javaWS.models.entities.Payment;
 import it.javaWS.models.entities.Transaction;
 import it.javaWS.models.entities.User;
 import it.javaWS.models.entities.UserGroup;
@@ -187,6 +190,103 @@ public class GroupService {
 		}
 		Group updatedGroup = addUsersToGroup(group, userIds);
 		GroupDTO dto = new GroupDTO(updatedGroup);
+		dto.setUsers(getUsersInGroup(groupId));
+		return dto;
+	}
+
+	@Transactional
+	public GroupMemberDTO createGuest(Long groupId, String name, Long requestingUserId) {
+		Group group = getGroup(groupId);
+		if (group == null) {
+			throw new GroupNotFoundException("Gruppo non trovato");
+		}
+		if (!isUserAdminOfGroup(groupId, requestingUserId)) {
+			throw new NotGroupAdminException("Solo l'admin del gruppo può aggiungere ospiti");
+		}
+		if (name == null || name.isBlank()) {
+			throw new IllegalArgumentException("Il nome dell'ospite è obbligatorio");
+		}
+
+		String internalId = UUID.randomUUID().toString();
+		User guest = new User();
+		guest.setUsername("ospite_" + internalId);
+		guest.setEmail("ospite." + internalId + "@invalid");
+		guest.setEmailCanonical(guest.getEmail());
+		guest.setDisplayName(name.trim());
+		guest.setGuest(true);
+		guest.setRegDate(LocalDate.now());
+		userRepository.save(guest);
+
+		UserGroup membership = new UserGroup();
+		membership.setUser(guest);
+		membership.setGroup(group);
+		membership.setDataIngresso(LocalDate.now());
+		userGroupRepository.save(membership);
+		return new GroupMemberDTO(membership);
+	}
+
+	@Transactional
+	public GroupDTO transferGuest(Long groupId, Long guestId, Long targetUserId, Long requestingUserId) {
+		Group group = getGroup(groupId);
+		if (group == null) {
+			throw new GroupNotFoundException("Gruppo non trovato");
+		}
+		if (!isUserAdminOfGroup(groupId, requestingUserId)) {
+			throw new NotGroupAdminException("Solo l'admin del gruppo può trasferire un ospite");
+		}
+
+		UserGroup guestMembership = userGroupRepository.findById(new UserGroupId(guestId, groupId))
+				.orElseThrow(() -> new UserNotFoundException("Ospite non trovato nel gruppo"));
+		User guest = guestMembership.getUser();
+		if (!guest.isGuest() || guestMembership.getDataUscita() != null) {
+			throw new IllegalArgumentException("Il partecipante selezionato non è un ospite attivo del gruppo");
+		}
+
+		UserGroup targetMembership = userGroupRepository.findById(new UserGroupId(targetUserId, groupId))
+				.orElseThrow(() -> new UserNotFoundException("Destinatario non trovato nel gruppo"));
+		User target = targetMembership.getUser();
+		if (targetMembership.getDataUscita() != null || target.isDeleted() || target.isGuest()) {
+			throw new IllegalArgumentException("Il destinatario deve essere un membro registrato attivo del gruppo");
+		}
+
+		for (Bill bill : billRepository.findByGroupId(groupId)) {
+			if (bill.getBuyer().getId().equals(guestId)) {
+				bill.setBuyer(target);
+			}
+			Map<Long, Transaction> transactionsByUser = new LinkedHashMap<>();
+			for (Transaction transaction : transactionRepository.findByBill_Id(bill.getId())) {
+				if (transaction.getUser().getId().equals(guestId)) {
+					transaction.setUser(target);
+				}
+				Transaction existing = transactionsByUser.putIfAbsent(transaction.getUser().getId(), transaction);
+				if (existing != null) {
+					existing.setAmount(existing.getAmount().add(transaction.getAmount()));
+					transactionRepository.delete(transaction);
+				}
+			}
+		}
+
+		for (Payment payment : paymentRepository.findByGroupIdOrderByDateAscIdAsc(groupId)) {
+			if (payment.getPayer().getId().equals(guestId)) {
+				payment.setPayer(target);
+			}
+			if (payment.getPayee().getId().equals(guestId)) {
+				payment.setPayee(target);
+			}
+			if (payment.getPayer().getId().equals(payment.getPayee().getId())) {
+				paymentRepository.delete(payment);
+			}
+		}
+
+		balanceService.rebuildGroupBalances(group);
+		guestMembership.setDataUscita(LocalDate.now());
+		guest.setDeleted(true);
+		guest.setUsername("ospite_trasferito_" + guest.getId());
+		guest.setEmail("ospite." + guest.getId() + "@trasferito.invalid");
+		guest.setEmailCanonical(guest.getEmail());
+		guest.setDisplayName(null);
+
+		GroupDTO dto = new GroupDTO(group);
 		dto.setUsers(getUsersInGroup(groupId));
 		return dto;
 	}

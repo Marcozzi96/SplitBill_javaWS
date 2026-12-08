@@ -366,6 +366,18 @@ public class BalanceService {
     }
 
     @Transactional
+    public void rebuildGroupBalances(Group group) {
+        pairwiseSettlementRepository.findByGroupIdForUpdate(group.getId());
+        revertGroupBalances(group);
+        for (Bill bill : billRepository.findByGroupId(group.getId())) {
+            applyBill(bill);
+        }
+        for (Payment payment : paymentRepository.findByGroupIdOrderByDateAscIdAsc(group.getId())) {
+            applyPayment(payment);
+        }
+    }
+
+    @Transactional
     public void applyPayment(Payment payment) {
         if (payment == null || payment.getPayer() == null || payment.getPayee() == null || payment.getAmount() == null) {
             return;

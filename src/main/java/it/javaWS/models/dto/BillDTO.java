@@ -18,6 +18,7 @@ import lombok.Data;
 	"amount",
 	"buyer",
 	"purchasedItems",
+	"participants",
 	"formerParticipants",
 		"transactions"
 })
@@ -33,6 +34,7 @@ public class BillDTO {
 	private UserDTO buyer;
 	private Long groupId;
 	private String purchasedItems;
+	private Set<UserDTO> participants = Set.of();
 	private Set<UserDTO> formerParticipants = Set.of();
 	private Set<TransactionDTO> transactions;
 
