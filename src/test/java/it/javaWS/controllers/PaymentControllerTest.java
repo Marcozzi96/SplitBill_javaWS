@@ -93,6 +93,32 @@ class PaymentControllerTest {
     }
 
     @Test
+    void createReceivedPayment_creditorCanRegisterPaymentAndUpdateDebt() throws Exception {
+        User buyer = createUser("buyer", "buyer@example.com");
+        User debtor = createUser("debtor", "debtor@example.com");
+        Group group = createGroup("Trip");
+        addMember(group, buyer, GroupRole.MEMBER);
+        addMember(group, debtor, GroupRole.MEMBER);
+        addFriendship(buyer, debtor);
+        createBillWithBalance(group, buyer, debtor, new BigDecimal("100"));
+
+        mockMvc.perform(post("/payments/received")
+                        .with(user(buyer))
+                        .param("payerId", debtor.getId().toString())
+                        .param("amount", "40")
+                        .param("groupId", group.getId().toString())
+                        .param("notes", "rimborso ricevuto"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentId").exists())
+                .andExpect(jsonPath("$.amount").value(40))
+                .andExpect(jsonPath("$.payer.userId").value(debtor.getId()))
+                .andExpect(jsonPath("$.payee.userId").value(buyer.getId()));
+
+        assertThat(balanceService.getDebtBetween(debtor.getId(), buyer.getId(), group.getId()))
+                .isEqualByComparingTo("60");
+    }
+
+    @Test
     void createPayment_exceedsDebt_returnsConflict() throws Exception {
         User buyer = createUser("buyer", "buyer@example.com");
         User debtor = createUser("debtor", "debtor@example.com");

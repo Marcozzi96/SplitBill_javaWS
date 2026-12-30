@@ -47,6 +47,21 @@ public class PaymentController {
         return ResponseEntity.ok(paymentService.createPayment(user.getId(), payeeId, amount, groupId, notes, user.getId()));
     }
 
+    @Operation(summary = "Registra un rimborso ricevuto", description = "Registra un rimborso in cui il creditore è l'utente autenticato e il pagatore è payerId. L'importo non può superare il debito effettivo.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Rimborso ricevuto registrato"),
+            @ApiResponse(responseCode = "400", description = "Dati non validi"),
+            @ApiResponse(responseCode = "401", description = "Non autorizzato"),
+            @ApiResponse(responseCode = "409", description = "Il rimborso supera il debito effettivo") })
+    @PostMapping("/received")
+    public ResponseEntity<PaymentDTO> createReceivedPayment(@AuthenticationPrincipal User user,
+            @RequestParam Long payerId,
+            @RequestParam BigDecimal amount,
+            @RequestParam(required = false) Long groupId,
+            @RequestParam(required = false) String notes) {
+        return ResponseEntity.ok(paymentService.createPayment(payerId, user.getId(), amount, groupId, notes, user.getId()));
+    }
+
     @Operation(summary = "Dimentica il debito di un utente eliminato", description = "Registra un rimborso fittizio pari al debito residuo che un utente eliminato ha verso l'utente autenticato, azzerandolo. Con groupId il creditore deve essere un membro attivo del gruppo.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Debito dimenticato"),

@@ -40,8 +40,8 @@ public class PaymentService {
     public PaymentDTO createPayment(Long payerId, Long payeeId, BigDecimal amount, Long groupId,
             String notes, Long authenticatedUserId) {
 
-        if (!payerId.equals(authenticatedUserId)) {
-            throw new UnauthorizedAccessException("Puoi registrare solo rimborsi da te effettuati");
+        if (!payerId.equals(authenticatedUserId) && !payeeId.equals(authenticatedUserId)) {
+            throw new UnauthorizedAccessException("Puoi registrare solo rimborsi che ti riguardano");
         }
 
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {

@@ -75,7 +75,29 @@ class PaymentServiceTest {
     }
 
     @Test
-    void createPayment_notPayer_throwsUnauthorized() {
+    void createPayment_payeeCanRegisterReceivedPayment() {
+        User payer = createUser(1L);
+        User payee = createUser(2L);
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(payer));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(payee));
+        when(balanceService.getDebtBetween(1L, 2L, null)).thenReturn(new BigDecimal("30"));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> {
+            Payment payment = invocation.getArgument(0);
+            payment.setId(101L);
+            return payment;
+        });
+
+        PaymentDTO dto = paymentService.createPayment(1L, 2L, new BigDecimal("30"), null, "ricevuto", 2L);
+
+        assertThat(dto.getPaymentId()).isEqualTo(101L);
+        assertThat(dto.getPayer().getUserId()).isEqualTo(1L);
+        assertThat(dto.getPayee().getUserId()).isEqualTo(2L);
+        verify(balanceService).applyPayment(any(Payment.class));
+    }
+
+    @Test
+    void createPayment_notParticipant_throwsUnauthorized() {
         assertThatThrownBy(() -> paymentService.createPayment(1L, 2L, new BigDecimal("30"), null, "note", 99L))
                 .isInstanceOf(UnauthorizedAccessException.class);
     }
